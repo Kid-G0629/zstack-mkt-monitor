@@ -32,6 +32,9 @@ from fastapi.responses import FileResponse
 
 from .routers import crawler_router, data_router, feishu_router, websocket_router
 
+from .services.feishu_ws import start_ws_client, stop_ws_client
+from .services.monitor_scheduler import start_scheduler, stop_scheduler
+
 app = FastAPI(
     title="MediaCrawler WebUI API",
     description="API for controlling MediaCrawler from WebUI",
@@ -169,6 +172,22 @@ async def get_config_options():
             {"value": "mongodb", "label": "MongoDB Database"},
         ],
     }
+
+
+@app.on_event("startup")
+async def startup():
+    """启动飞书 WebSocket 客户端和定时调度器"""
+    # 启动 WebSocket 事件接收（后台任务）
+    asyncio.create_task(start_ws_client())
+    # 启动定时调度器
+    start_scheduler()
+
+
+@app.on_event("shutdown")
+async def shutdown():
+    """停止飞书 WebSocket 客户端和调度器"""
+    stop_ws_client()
+    stop_scheduler()
 
 
 # Mount static resources - must be placed after all routes
