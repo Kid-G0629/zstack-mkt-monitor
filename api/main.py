@@ -177,8 +177,8 @@ async def get_config_options():
 @app.on_event("startup")
 async def startup():
     """启动飞书 WebSocket 客户端和定时调度器"""
-    # 启动 WebSocket 事件接收（后台任务）
-    asyncio.create_task(start_ws_client())
+    # 启动飞书 WebSocket 长连接（内部创建后台线程）
+    start_ws_client()
     # 启动定时调度器
     start_scheduler()
 

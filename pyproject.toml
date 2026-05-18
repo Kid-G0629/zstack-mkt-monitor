@@ -42,6 +42,7 @@ dependencies = [
     "websockets>=15.0.1",
     "asyncpg>=0.31.0",
     "xhshow>=0.1.9",
+    "lark-oapi>=1.6.5",
 ]
 
 [[tool.uv.index]]
