@@ -7,7 +7,7 @@ from typing import Optional
 
 import httpx
 
-from config.feishu_config import FEISHU_APP_ID, FEISHU_APP_SECRET, FEISHU_API_BASE
+from config.feishu_config import FEISHU_APP_ID, FEISHU_APP_SECRET, FEISHU_API_BASE, MONITOR_INTERVAL_MINUTES
 from .task_store import MonitorTask, add_task, load_tasks, remove_task, get_task
 
 logger = logging.getLogger("feishu_bot")
@@ -161,13 +161,18 @@ async def handle_command(open_id: str, text: str) -> str:
         if "xiaohongshu.com/explore/" not in target and "rednote.com/explore/" not in target:
             return "❌ 请提供有效的小红书笔记链接（需包含 xiaohongshu.com/explore/）"
         task = MonitorTask(task_type="note", target=target, user_open_id=open_id)
-        add_task(task)
-        return f"✅ 已添加笔记监控！\n任务 ID: {task.id}\n系统将每 30 分钟检查一次该笔记的评论，发现负面评论时自动通知你。"
+        if add_task(task):
+            return f"✅ 已添加笔记监控！\n任务 ID: {task.id}\n系统将每 {MONITOR_INTERVAL_MINUTES} 分钟检查一次该笔记的评论，发现负面评论时自动通知你。"
+        else:
+            return "ℹ️ 该笔记已在监控列表中，无需重复添加。"
 
     if action == "add_keyword":
-        task = MonitorTask(task_type="keyword", target=cmd["target"], user_open_id=open_id)
-        add_task(task)
-        return f"✅ 已添加关键词监控！\n任务 ID: {task.id}\n关键词: {cmd['target']}\n系统将每 30 分钟搜索相关笔记并分析评论，发现负面评论时自动通知你。"
+        target = cmd["target"]
+        task = MonitorTask(task_type="keyword", target=target, user_open_id=open_id)
+        if add_task(task):
+            return f"✅ 已添加关键词监控！\n任务 ID: {task.id}\n关键词: {target}\n系统将每 {MONITOR_INTERVAL_MINUTES} 分钟搜索相关笔记并分析评论，发现负面评论时自动通知你。"
+        else:
+            return "ℹ️ 该关键词已在监控列表中，无需重复添加。"
 
     if action == "list":
         tasks = load_tasks()
@@ -193,7 +198,7 @@ async def handle_command(open_id: str, text: str) -> str:
     if action == "status":
         return (
             "📊 系统状态\n"
-            "调度间隔: 30 分钟\n"
+            f"调度间隔: {MONITOR_INTERVAL_MINUTES} 分钟\n"
             "情感分析: DeepSeek API\n"
             "触发条件: 发现 ≥1 条负面评论即告警\n"
             "事件接收: WebSocket 长连接"

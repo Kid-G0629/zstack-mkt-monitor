@@ -9,7 +9,7 @@ from pathlib import Path
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.triggers.interval import IntervalTrigger
 
-from config.feishu_config import MONITOR_INTERVAL_MINUTES, CRAWLER_TIMEOUT_SECONDS
+from config.feishu_config import MONITOR_INTERVAL_MINUTES, CRAWLER_TIMEOUT_SECONDS, NEGATIVE_TRIGGER_COUNT
 from .task_store import load_tasks, update_task
 from .feishu_bot import send_alert, send_msg
 from .sentiment import build_report
@@ -51,14 +51,28 @@ async def execute_task(task) -> bool:
 
     logger.info(f"[{task.id}] Crawling {task.type}: {task.target[:60]}")
 
+    # 读取 Cookie（兼容 JSON 数组和 semicolon 两种格式）
+    cookies_str = ""
+    cookies_file = Path(__file__).parent.parent.parent / "xhs_cookies.txt"
+    if cookies_file.exists():
+        raw = cookies_file.read_text(encoding="utf-8").strip()
+        if raw.startswith("["):
+            try:
+                cookies_json = json.loads(raw)
+                cookies_str = "; ".join(f"{c['name']}={c['value']}" for c in cookies_json)
+            except json.JSONDecodeError:
+                cookies_str = raw
+        elif not raw.startswith("把"):
+            cookies_str = raw
+
     request = CrawlerStartRequest(
-        platform=PlatformEnum.xhs,
-        login_type=LoginTypeEnum.qrcode,
-        crawler_type=CrawlerTypeEnum.detail if task.type == "note" else CrawlerTypeEnum.search,
-        save_option=SaveDataOptionEnum.json,
+        platform=PlatformEnum.XHS,
+        login_type=LoginTypeEnum.COOKIE,
+        crawler_type=CrawlerTypeEnum.DETAIL if task.type == "note" else CrawlerTypeEnum.SEARCH,
+        save_option=SaveDataOptionEnum.JSON,
         keywords=task.target if task.type == "keyword" else "",
         specified_ids=task.target if task.type == "note" else "",
-        enable_comments=True,
+        cookies=cookies_str,
         enable_sub_comments=False,
         headless=True,
     )
@@ -110,12 +124,40 @@ async def execute_task(task) -> bool:
                     "create_time": str(c.get("create_time", "")),
                 })
 
-    if not comments:
+    # 批次内去重（相同内容和时间戳的评论只留一条）
+    seen_in_batch = set()
+    unique_comments = []
+    for c in comments:
+        key = (c.get("content", ""), c.get("create_time", ""))
+        if key not in seen_in_batch:
+            seen_in_batch.add(key)
+            unique_comments.append(c)
+    if len(unique_comments) < len(comments):
+        logger.info(f"[{task.id}] Removed {len(comments) - len(unique_comments)} intra-batch duplicates")
+    comments = unique_comments
+
+    # 过滤已见过的评论（用 comment_id 去重，无 ID 则用内容哈希）
+    seen_ids = set(task.last_sentiment.get("seen_comment_ids", [])) if task.last_sentiment else set()
+    for c in comments:
+        if not c.get("comment_id"):
+            c["comment_id"] = f"hash_{hash(c.get('content', '')) % (10**12)}"
+    new_comments = [c for c in comments if c["comment_id"] not in seen_ids]
+    skipped = len(comments) - len(new_comments)
+    if skipped:
+        logger.info(f"[{task.id}] Skipped {skipped} already-analyzed comments")
+
+    if not new_comments:
         update_task(task.id, last_run_at=datetime.now().isoformat())
+        logger.info(f"[{task.id}] No new comments, skipped")
         return True
 
-    # 情感分析
-    report = build_report(comments)
+    # 只对新增评论做情感分析
+    report = build_report(new_comments)
+
+    # 合并 seen_comment_ids
+    new_ids = [c["comment_id"] for c in new_comments if c.get("comment_id")]
+    all_seen = list(seen_ids | set(new_ids))
+    report["seen_comment_ids"] = all_seen
 
     # 首次运行记录基线
     if not task.last_sentiment or not task.last_sentiment.get("analyzed_at"):
@@ -130,13 +172,13 @@ async def execute_task(task) -> bool:
             "\uff08\u5df2\u8bb0\u5f55\u57fa\u7ebf\uff0c\u4e0b\u6b21\u53d1\u73b0\u65b0\u8d1f\u9762\u8bc4\u8bba\u5c06\u544a\u8b66\uff09")
         return True
 
-    # 判断是否告警
+    # 判断是否有新增负面评论
     new_negative = report["negative_count"]
-    if new_negative >= 1:
+    if new_negative >= NEGATIVE_TRIGGER_COUNT:
         await send_alert(task, report, previous=task.last_sentiment)
 
     update_task(task.id, last_run_at=datetime.now().isoformat(), last_sentiment=report)
-    logger.info(f"[{task.id}] Done")
+    logger.info(f"[{task.id}] Done ({len(new_comments)} new, {new_negative} negative)")
     return True
 
 

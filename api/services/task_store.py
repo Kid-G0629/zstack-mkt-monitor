@@ -58,10 +58,15 @@ def save_tasks(tasks: list[MonitorTask]):
         json.dump({"tasks": [t.to_dict() for t in tasks]}, f, ensure_ascii=False, indent=2)
 
 
-def add_task(task: MonitorTask):
+def add_task(task: MonitorTask) -> bool:
+    """添加任务，如果同类型同目标已存在则跳过，返回 True 表示新增"""
     tasks = load_tasks()
+    for t in tasks:
+        if t.type == task.type and t.target == task.target and t.status == "active":
+            return False
     tasks.append(task)
     save_tasks(tasks)
+    return True
 
 
 def remove_task(task_id: str) -> bool:

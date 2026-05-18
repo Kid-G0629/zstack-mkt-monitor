@@ -18,7 +18,7 @@ SENTIMENT_MODEL = os.getenv("SENTIMENT_MODEL", "deepseek-chat")
 FEISHU_API_BASE = "https://open.feishu.cn/open-apis"
 
 # 调度配置
-MONITOR_INTERVAL_MINUTES = 30  # 每 30 分钟
+MONITOR_INTERVAL_MINUTES = 1  # 每 1 分钟（测试用，后续改回 30）
 CRAWLER_TIMEOUT_SECONDS = 600  # 爬虫超时 10 分钟
 
 # 舆情触发：新增 ≥ 1 条负面即告警
