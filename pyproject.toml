@@ -6,6 +6,8 @@ description = "A social media crawler project, support Xiaohongshu, Weibo, Zhihu
 readme = "README.md"
 requires-python = ">=3.11"
 dependencies = [
+    "apscheduler>=3.10.0",
+    "openai>=1.0.0",
     "aiofiles~=23.2.1",
     "aiomysql==0.2.0",
     "aiosqlite>=0.21.0",
